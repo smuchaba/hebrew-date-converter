@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hebrew Date Converter</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: transparent; }
+    body { color: #222; }
+    .converter {
+      width: 100%;
+      max-width: 650px;
+      border: 1px solid #d8d8d8;
+      border-radius: 6px;
+      background: #fff;
+      padding: 16px;
+    }
+    h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      line-height: 1.25;
+    }
+    .help {
+      margin: 0 0 14px;
+      color: #555;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .fields {
+      display: grid;
+      grid-template-columns: 92px minmax(150px, 1fr) 110px;
+      gap: 10px;
+      align-items: end;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+    select, input, button {
+      width: 100%;
+      min-height: 38px;
+      border: 1px solid #aaa;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+      font: inherit;
+      padding: 7px 9px;
+    }
+    button {
+      margin-top: 12px;
+      width: auto;
+      min-width: 110px;
+      border-color: #17649a;
+      background: #17649a;
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(.95); }
+    button:focus, select:focus, input:focus {
+      outline: 2px solid #17649a;
+      outline-offset: 1px;
+    }
+    .result {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border-left: 4px solid #17649a;
+      background: #f5f8fa;
+    }
+    .result.show { display: block; }
+    .result-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: #555;
+      margin-bottom: 5px;
+    }
+    .result-date {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .result-parts {
+      display: grid;
+      grid-template-columns: 1fr 80px 90px;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .part {
+      border: 1px solid #ccd5db;
+      border-radius: 3px;
+      background: #fff;
+      padding: 7px 9px;
+    }
+    .part small {
+      display: block;
+      color: #666;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      margin-bottom: 2px;
+    }
+    .part strong { font-size: 16px; }
+    .error {
+      display: none;
+      margin-top: 10px;
+      color: #a40000;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .error.show { display: block; }
+    .note {
+      margin-top: 10px;
+      color: #666;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    @media (max-width: 520px) {
+      .converter { padding: 13px; }
+      .fields { grid-template-columns: 1fr; gap: 8px; }
+      .result-parts { grid-template-columns: 1fr 1fr 1fr; }
+      button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="converter">
+    <h2>Hebrew Date Converter</h2>
+    <p class="help">Know the Hebrew date? Convert it to the English date to enter in this form.</p>
+
+    <div class="fields">
+      <div>
+        <label for="hday">Day</label>
+        <select id="hday" aria-label="Hebrew day"></select>
+      </div>
+      <div>
+        <label for="hmonth">Month</label>
+        <select id="hmonth" aria-label="Hebrew month"></select>
+      </div>
+      <div>
+        <label for="hyear">Year</label>
+        <input id="hyear" type="number" inputmode="numeric" min="1" max="9999" step="1" value="5787" aria-label="Hebrew year">
+      </div>
+    </div>
+
+    <button id="convert" type="button">Convert</button>
+
+    <div id="error" class="error" role="alert"></div>
+
+    <div id="result" class="result" aria-live="polite">
+      <div class="result-title">English date</div>
+      <div id="resultDate" class="result-date"></div>
+      <div class="result-parts">
+        <div class="part"><small>Month</small><strong id="outMonth"></strong></div>
+        <div class="part"><small>Day</small><strong id="outDay"></strong></div>
+        <div class="part"><small>Year</small><strong id="outYear"></strong></div>
+      </div>
+    </div>
+
+    <div class="note">For dates before the modern English calendar transition, historical civil-calendar conventions can differ. This tool is intended for normal birthday and date-of-death entries.</div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // Hebrew month numbering follows the traditional Nisan=1 convention.
+    const MONTHS_COMMON = [
+      [7, 'Tishrei'], [8, 'Cheshvan'], [9, 'Kislev'], [10, 'Tevet'],
+      [11, 'Shevat'], [12, 'Adar'], [1, 'Nisan'], [2, 'Iyar'],
+      [3, 'Sivan'], [4, 'Tammuz'], [5, 'Av'], [6, 'Elul']
+    ];
+    const MONTHS_LEAP = [
+      [7, 'Tishrei'], [8, 'Cheshvan'], [9, 'Kislev'], [10, 'Tevet'],
+      [11, 'Shevat'], [12, 'Adar I'], [13, 'Adar II'], [1, 'Nisan'],
+      [2, 'Iyar'], [3, 'Sivan'], [4, 'Tammuz'], [5, 'Av'], [6, 'Elul']
+    ];
+    const GREG_MONTHS = [
+      '', 'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+    // Hebrew calendar epoch in Rata Die numbering (RD 1 = Monday, Jan 1, 1 CE).
+    const HEBREW_EPOCH = -1373428;
+
+    const dayEl = document.getElementById('hday');
+    const monthEl = document.getElementById('hmonth');
+    const yearEl = document.getElementById('hyear');
+    const resultEl = document.getElementById('result');
+    const resultDateEl = document.getElementById('resultDate');
+    const outMonthEl = document.getElementById('outMonth');
+    const outDayEl = document.getElementById('outDay');
+    const outYearEl = document.getElementById('outYear');
+    const errorEl = document.getElementById('error');
+
+    function isHebrewLeapYear(year) {
+      return (1 + 7 * year) % 19 < 7;
+    }
+
+    function monthsInHebrewYear(year) {
+      return isHebrewLeapYear(year) ? 13 : 12;
+    }
+
+    function elapsedHebrewDays(year) {
+      const prevYear = year - 1;
+      const monthsElapsed =
+        235 * Math.floor(prevYear / 19) +
+        12 * (prevYear % 19) +
+        Math.floor(((prevYear % 19) * 7 + 1) / 19);
+
+      const partsElapsed = 204 + 793 * (monthsElapsed % 1080);
+      const hoursElapsed =
+        5 +
+        12 * monthsElapsed +
+        793 * Math.floor(monthsElapsed / 1080) +
+        Math.floor(partsElapsed / 1080);
+
+      const parts = (partsElapsed % 1080) + 1080 * (hoursElapsed % 24);
+      let day = 1 + 29 * monthsElapsed + Math.floor(hoursElapsed / 24);
+      let altDay = day;
+
+      if (
+        parts >= 19440 ||
+        (day % 7 === 2 && parts >= 9924 && !isHebrewLeapYear(year)) ||
+        (day % 7 === 1 && parts >= 16789 && isHebrewLeapYear(prevYear))
+      ) {
+        altDay += 1;
+      }
+
+      if ([0, 3, 5].includes(altDay % 7)) altDay += 1;
+      return altDay;
+    }
+
+    function daysInHebrewYear(year) {
+      return elapsedHebrewDays(year + 1) - elapsedHebrewDays(year);
+    }
+
+    function longCheshvan(year) {
+      return daysInHebrewYear(year) % 10 === 5;
+    }
+
+    function shortKislev(year) {
+      return daysInHebrewYear(year) % 10 === 3;
+    }
+
+    function daysInHebrewMonth(month, year) {
+      if ([2, 4, 6, 10, 13].includes(month)) return 29;
+      if (month === 12 && !isHebrewLeapYear(year)) return 29;
+      if (month === 8 && !longCheshvan(year)) return 29;
+      if (month === 9 && shortKislev(year)) return 29;
+      return 30;
+    }
+
+    function hebrewToRD(year, month, day) {
+      let offset = day - 1;
+      if (month < 7) {
+        for (let m = 7; m <= monthsInHebrewYear(year); m++) {
+          offset += daysInHebrewMonth(m, year);
+        }
+        for (let m = 1; m < month; m++) {
+          offset += daysInHebrewMonth(m, year);
+        }
+      } else {
+        for (let m = 7; m < month; m++) {
+          offset += daysInHebrewMonth(m, year);
+        }
+      }
+      return HEBREW_EPOCH + elapsedHebrewDays(year) + offset;
+    }
+
+    function isGregorianLeapYear(year) {
+      return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    }
+
+    function gregorianToRD(year, month, day) {
+      const priorYear = year - 1;
+      let rd = 365 * priorYear + Math.floor(priorYear / 4) - Math.floor(priorYear / 100) + Math.floor(priorYear / 400);
+      rd += Math.floor((367 * month - 362) / 12);
+      if (month > 2) rd += isGregorianLeapYear(year) ? -1 : -2;
+      return rd + day;
+    }
+
+    // Converts RD to the proleptic Gregorian calendar. This is appropriate for
+    // modern birth/death records and avoids browser Date timezone quirks.
+    function gregorianFromRD(rd) {
+      let year = Math.max(1, Math.floor((rd - 1) / 365.2425) + 1);
+      while (gregorianToRD(year + 1, 1, 1) <= rd) year++;
+      while (gregorianToRD(year, 1, 1) > rd) year--;
+
+      let dayOfYear = rd - gregorianToRD(year, 1, 1) + 1;
+      const lengths = [31, isGregorianLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      let month = 1;
+      while (dayOfYear > lengths[month - 1]) {
+        dayOfYear -= lengths[month - 1];
+        month++;
+      }
+      return { year, month, day: dayOfYear };
+    }
+
+    function validYear() {
+      const year = Number(yearEl.value);
+      return Number.isInteger(year) && year >= 1 && year <= 9999 ? year : null;
+    }
+
+    function rebuildMonths() {
+      const year = validYear() || 5787;
+      const current = Number(monthEl.value || 7);
+      const months = isHebrewLeapYear(year) ? MONTHS_LEAP : MONTHS_COMMON;
+      monthEl.innerHTML = '';
+      for (const [value, label] of months) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        monthEl.appendChild(option);
+      }
+      const validValues = months.map(m => m[0]);
+      monthEl.value = String(validValues.includes(current) ? current : (current === 13 ? 12 : 7));
+      rebuildDays();
+    }
+
+    function rebuildDays() {
+      const year = validYear();
+      const month = Number(monthEl.value || 7);
+      const previous = Number(dayEl.value || 1);
+      const max = year ? daysInHebrewMonth(month, year) : 30;
+      dayEl.innerHTML = '';
+      for (let day = 1; day <= max; day++) {
+        const option = document.createElement('option');
+        option.value = day;
+        option.textContent = day;
+        dayEl.appendChild(option);
+      }
+      dayEl.value = String(Math.min(previous, max));
+    }
+
+    function showError(message) {
+      errorEl.textContent = message;
+      errorEl.classList.add('show');
+      resultEl.classList.remove('show');
+    }
+
+    function clearError() {
+      errorEl.textContent = '';
+      errorEl.classList.remove('show');
+    }
+
+    function convert() {
+      clearError();
+      const year = validYear();
+      const month = Number(monthEl.value);
+      const day = Number(dayEl.value);
+
+      if (!year) {
+        showError('Please enter a valid Hebrew year.');
+        yearEl.focus();
+        return;
+      }
+      if (!Number.isInteger(month) || !Number.isInteger(day)) {
+        showError('Please select a Hebrew day and month.');
+        return;
+      }
+      const maxDay = daysInHebrewMonth(month, year);
+      if (day < 1 || day > maxDay) {
+        showError('That day does not occur in the selected Hebrew month and year.');
+        return;
+      }
+      if (month === 13 && !isHebrewLeapYear(year)) {
+        showError('Adar II occurs only in a Hebrew leap year.');
+        return;
+      }
+
+      const rd = hebrewToRD(year, month, day);
+      const greg = gregorianFromRD(rd);
+      const weekday = WEEKDAYS[((rd % 7) + 7) % 7];
+
+      resultDateEl.textContent = `${weekday}, ${GREG_MONTHS[greg.month]} ${greg.day}, ${greg.year}`;
+      outMonthEl.textContent = GREG_MONTHS[greg.month];
+      outDayEl.textContent = greg.day;
+      outYearEl.textContent = greg.year;
+      resultEl.classList.add('show');
+    }
+
+    yearEl.addEventListener('input', rebuildMonths);
+    monthEl.addEventListener('change', rebuildDays);
+    document.getElementById('convert').addEventListener('click', convert);
+    yearEl.addEventListener('keydown', event => {
+      if (event.key === 'Enter') convert();
+    });
+
+    rebuildMonths();
+    dayEl.value = '15';
+  })();
+  </script>
+</body>
+</html>
